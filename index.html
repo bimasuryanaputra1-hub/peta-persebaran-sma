@@ -1,0 +1,237 @@
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Peta Persebaran SMA Negeri Kota Bandung</title>
+
+<link rel="stylesheet"
+href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<style>
+body {
+    margin: 0;
+    font-family: Arial, sans-serif;
+    background: #f1f5f9;
+}
+
+header {
+    background: #123b70;
+    color: white;
+    padding: 20px;
+    text-align: center;
+}
+
+header h2 {
+    margin: 0 0 8px;
+}
+
+.info {
+    text-align: center;
+    padding: 12px;
+    background: white;
+    color: #234;
+}
+
+#jumlah {
+    font-weight: bold;
+    color: #1459a5;
+}
+
+#map {
+    height: 75vh;
+    width: 100%;
+}
+
+.keterangan {
+    padding: 15px;
+    background: white;
+    text-align: center;
+    font-size: 14px;
+}
+
+.titik {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    background: #1769c2;
+    border-radius: 50%;
+    margin-right: 6px;
+}
+
+button {
+    background: #1769c2;
+    color: white;
+    border: 0;
+    padding: 10px 18px;
+    border-radius: 5px;
+    cursor: pointer;
+    margin: 5px;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+    <h2>PETA PERSEBARAN SMA NEGERI</h2>
+    <p>KOTA BANDUNG, JAWA BARAT</p>
+</header>
+
+<div class="info">
+    Jumlah lokasi sekolah ditemukan:
+    <span id="jumlah">Memuat data...</span>
+    <br>
+    <span id="status">Mengambil data OpenStreetMap...</span>
+    <br>
+    <button onclick="muatData()">Muat Ulang Peta</button>
+</div>
+
+<div id="map"></div>
+
+<div class="keterangan">
+    <span class="titik"></span>
+    Lokasi SMA Negeri di Kota Bandung
+    <p>
+        Sumber: OpenStreetMap dan Overpass API.
+    </p>
+</div>
+
+<script>
+
+// Membuat peta Kota Bandung
+var map = L.map('map').setView([-6.9147, 107.6098], 12);
+
+// Menambahkan tampilan OpenStreetMap
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; OpenStreetMap contributors',
+    maxZoom: 19
+}).addTo(map);
+
+// Membuat ikon sekolah
+var ikonSekolah = L.divIcon({
+    className: '',
+    html: '<div style="background:#1769c2;width:16px;height:16px;border:3px solid white;border-radius:50%;box-shadow:0 1px 5px #333"></div>',
+    iconSize: [22,22],
+    iconAnchor: [11,11]
+});
+
+// Menampung marker
+var markerSekolah = L.layerGroup().addTo(map);
+
+// Mengambil data sekolah dari OpenStreetMap
+async function muatData() {
+
+    markerSekolah.clearLayers();
+
+    document.getElementById("status").innerText =
+        "Sedang mengambil data sekolah...";
+
+    document.getElementById("jumlah").innerText = "...";
+
+    var query = `
+    [out:json][timeout:60];
+
+    area["name"="Kota Bandung"]
+         ["boundary"="administrative"]->.bandung;
+
+    (
+      nwr["amenity"="school"]
+         ["name"~"SMA Negeri|SMAN",i]
+         (area.bandung);
+    );
+
+    out center tags;
+    `;
+
+    try {
+
+        var response = await fetch(
+            "https://overpass-api.de/api/interpreter",
+            {
+                method: "POST",
+                body: query
+            }
+        );
+
+        if (!response.ok) {
+            throw new Error("Server peta tidak merespons.");
+        }
+
+        var data = await response.json();
+
+        var jumlah = 0;
+        var sudahAda = new Set();
+
+        data.elements.forEach(function(sekolah) {
+
+            var nama = sekolah.tags.name || "SMA Negeri";
+
+            // Memastikan nama sekolah sesuai
+            if (!/SMA Negeri|SMAN/i.test(nama)) return;
+
+            // Menghindari lokasi duplikat
+            if (sudahAda.has(nama.toLowerCase())) return;
+            sudahAda.add(nama.toLowerCase());
+
+            var lat = sekolah.lat || sekolah.center?.lat;
+            var lon = sekolah.lon || sekolah.center?.lon;
+
+            if (!lat || !lon) return;
+
+            var alamat =
+                sekolah.tags["addr:street"] ||
+                sekolah.tags["addr:full"] ||
+                "Kota Bandung";
+
+            var marker = L.marker(
+                [lat, lon],
+                {icon: ikonSekolah}
+            );
+
+            marker.bindPopup(`
+                <div style="min-width:170px">
+                    <h3 style="color:#1769c2">
+                        ${nama}
+                    </h3>
+                    <b>Jenis:</b> SMA Negeri<br>
+                    <b>Alamat:</b> ${alamat}<br>
+                    <b>Kota:</b> Bandung
+                </div>
+            `);
+
+            marker.addTo(markerSekolah);
+            jumlah++;
+
+        });
+
+        document.getElementById("jumlah").innerText =
+            jumlah + " sekolah";
+
+        document.getElementById("status").innerText =
+            jumlah > 0
+            ? "Data lokasi berhasil ditampilkan."
+            : "Belum ada data sekolah yang ditemukan. Coba muat ulang.";
+
+    } catch (error) {
+
+        document.getElementById("jumlah").innerText =
+            "Belum tersedia";
+
+        document.getElementById("status").innerText =
+            "Gagal mengambil data. Periksa koneksi internet atau coba lagi.";
+
+        console.error(error);
+    }
+}
+
+// Menjalankan peta
+muatData();
+
+</script>
+
+</body>
+</html>
